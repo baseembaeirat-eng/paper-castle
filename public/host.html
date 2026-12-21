@@ -14,6 +14,8 @@
   #start button{font:inherit;font-size:44px;font-weight:800;color:#2b2622;background:#c59a4a;border:4px solid #2b2622;border-radius:255px 18px 225px 18px/18px 225px 18px 255px;padding:22px 60px;cursor:pointer;box-shadow:4px 6px 0 rgba(0,0,0,.45)}
   #start button:active{transform:translate(3px,5px);box-shadow:none}
   #start p{font-size:22px;margin:0;opacity:.85}
+  #start .all-games{position:absolute;top:18px;right:18px;font-size:18px;font-weight:700;color:#f3ead6;text-decoration:none;border:2px solid rgba(243,234,214,.4);border-radius:12px;padding:6px 14px}
+  #start .all-games:hover{background:rgba(243,234,214,.12)}
   /* corner controls: back, next, leave, sound, fullscreen */
   #nav{position:fixed;left:50%;top:6px;transform:translateX(-50%);display:flex;gap:6px;white-space:nowrap;z-index:4;opacity:.5;transition:opacity .15s;font-family:'Cairo','Tajawal','Segoe UI',Tahoma,sans-serif}
   #nav:hover{opacity:1}
@@ -30,7 +32,7 @@
   <button type="button" id="nav-mute">كتم الصوت</button>
   <button type="button" id="nav-full">ملء الشاشة</button>
 </div>
-<div id="start"><button type="button">▶ ابدأ اللعبة</button><p>اضغط لتشغيل الصوت والموسيقى · M للكتم · F لملء الشاشة</p></div>
+<div id="start"><a class="all-games" href="https://games.hekayagames.com/">→ كل الألعاب</a><button type="button">▶ ابدأ اللعبة</button><p>اضغط لتشغيل الصوت والموسيقى · M للكتم · F لملء الشاشة</p></div>
 <canvas dir="ltr" id="stage" width="1600" height="900"></canvas>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/js/art.js"></script>
