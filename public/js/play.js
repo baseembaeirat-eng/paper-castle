@@ -250,21 +250,7 @@
 
     bridge(d) {
       if (d.role !== 'runner') return cooldown('أطلق!', 'red', { fire: 1 });
-      let tilt = 0, touch = false, gyro = false;
-      const mark = h('i'), meter = h('div', { class: 'meter' }, mark), pad = h('div', { class: 'pad' }, h('span', {}, 'أو اسحب هنا يميناً ويساراً'), h('i')), knob = pad.lastChild;
-      const onOri = e => { if (e.gamma == null) return; gyro = true; if (!touch) tilt = clamp(e.gamma / 30, -1, 1); };
-      const enable = tap('فعّل التحكم بالميلان', 'green', b => {
-        const D = window.DeviceOrientationEvent;
-        if (D && D.requestPermission) D.requestPermission().then(r => { if (r === 'granted') addEventListener('deviceorientation', onOri); b.textContent = r === 'granted' ? 'تم تفعيل الميلان' : 'رُفض الميلان — اسحب في الأسفل'; }).catch(() => { b.textContent = 'الميلان غير متاح — اسحب في الأسفل'; });
-        else { addEventListener('deviceorientation', onOri); b.textContent = 'الميلان مفعّل (إن كان جهازك يدعمه)'; }
-      });
-      addEventListener('deviceorientation', onOri);
-      const move = e => { const r = pad.getBoundingClientRect(); tilt = clamp(((e.clientX - r.left) / r.width - 0.5) * 2.4, -1, 1); };
-      pad.addEventListener('pointerdown', e => { touch = true; pad.setPointerCapture(e.pointerId); move(e); });
-      pad.addEventListener('pointermove', e => { if (touch) move(e); });
-      for (const ev of ['pointerup', 'pointercancel']) pad.addEventListener(ev, () => { touch = false; if (!gyro) tilt = 0; });
-      const iv = setInterval(() => { send({ tilt }); knob.style.left = 50 + tilt * 40 + '%'; }, 50);
-      cleanup = () => { clearInterval(iv); removeEventListener('deviceorientation', onOri); };
+      const mark = h('i'), meter = h('div', { class: 'meter' }, mark), { enable, pad } = tiltPad('أو اسحب هنا يميناً ويساراً');
       return { el: [text('مِل عكس التأرجح وأبقِ المؤشر في المنطقة الخضراء.', 'small'), meter, enable, pad], update: x => { mark.style.left = 50 + clamp(x.v.b, -1, 1) * 50 + '%'; } };
     },
 
@@ -272,9 +258,9 @@
       if (d.role === 'runner') {
         if (d.v.ui === 'setup') return { el: waitScreen('أصوات طَرق من خلف الجدران…', 'تُسمَّر ثلاثة أبواب في كل جدار.') };
         const info = text(''), bs = [0, 1, 2, 3].map(i => tap('الباب ' + (i + 1), 'big', () => send({ door: i })));
-        return { el: [info, h('div', { class: 'grid', style: 'grid-template-columns:1fr 1fr;flex:1' }, bs)], update: x => { info.textContent = `الجدار ${Math.min(3, x.v.wall + 1)} من 3 — اختر باباً واندفع`; bs.forEach(b => { b.disabled = x.v.busy; }); } };
+        return { el: [info, h('div', { class: 'grid', style: 'grid-template-columns:1fr 1fr;flex:1' }, bs)], update: x => { info.textContent = `الجدار ${Math.min(x.v.n, x.v.wall + 1)} من ${x.v.n} — اختر باباً واندفع`; bs.forEach(b => { b.disabled = x.v.busy; }); } };
       }
-      const rows = [0, 1, 2].map(w => ({ w, label: text('', 'small'), bs: [0, 1, 2, 3].map(i => tap(String(i + 1), '', () => send({ wall: w, door: i }))) }));
+      const rows = d.v.open.map((_, w) => ({ w, label: text('', 'small'), bs: [0, 1, 2, 3].map(i => tap(String(i + 1), '', () => send({ wall: w, door: i }))) }));
       const ready = d.v.ui === 'setup' ? tap('انتهيت من التدبير', 'green', () => send({ ready: 1 })) : null;
       return { el: [text(d.v.ui === 'setup' ? 'اختر الباب الورقي الوحيد في كل جدار يخصّك. الباقي بلّوط صلب.' : 'وجوه جامدة! الباب المظلَّل هو الورقي.', 'small'), ...rows.flatMap(r => [r.label, h('div', { class: 'row' }, r.bs)]), ready].filter(Boolean), update: x => { const v = x.v; rows.forEach(r => { r.label.textContent = `الجدار ${r.w + 1}` + (v.mine[r.w] ? ' — لك' : '') + (v.ui === 'run' && v.wall === r.w ? ' ← العدّاء هنا' : ''); r.bs.forEach((b, i) => { b.disabled = v.ui !== 'setup' || !v.mine[r.w]; b.classList.toggle('on', v.open[r.w] === i); b.textContent = v.open[r.w] === i ? 'ورق' : 'بلّوط'; }); }); if (ready) ready.disabled = v.ready; } };
     },

@@ -13,7 +13,7 @@ const RESULT_SECONDS = 120;
 const TEAMS_SECONDS = 45;
 const MAX_LEVEL = 6; // the base stage plus five harder ones
 const TARGETS = [0, 10, 20, 30, 50];
-const BY_ID = Object.fromEntries(GAMES.map(g => [g.id, g]));
+const BY_ID = new Map(GAMES.map(g => [g.id, g]));
 
 const app = express();
 const server = http.createServer(app);
@@ -64,7 +64,7 @@ function sidesOf(room, mod) {
 
 // Step 1: a game is chosen. Everyone picks a side and the host may change the stage.
 function startGame(room, gid) {
-  const mod = BY_ID[gid];
+  const mod = BY_ID.get(gid);
   if (!mod || (room.game && room.game.phase !== 'result')) return;
   if (!online(room).length) return;
   room.champion = null;
@@ -192,6 +192,8 @@ function broadcast(room) {
 }
 
 io.on('connection', sock => {
+  // A malformed message must never take the server (and every other room) down.
+  const on = (ev, fn) => sock.on(ev, (...args) => { try { fn(...args); } catch (e) { console.error(ev, e); } });
   const ctx = () => {
     const room = rooms.get(sock.data.code);
     if (!room) return {};
@@ -200,7 +202,7 @@ io.on('connection', sock => {
     return { room, player, boss };
   };
 
-  sock.on('host:create', (m, cb) => {
+  on('host:create', (m, cb) => {
     const room = (m && m.code && rooms.get(String(m.code).toUpperCase())) || newRoom();
     sock.join(room.code + ':host');
     sock.data.code = room.code;
@@ -209,7 +211,7 @@ io.on('connection', sock => {
     if (typeof cb === 'function') cb({ code: room.code, urls: lanUrls() });
   });
 
-  sock.on('join', (m, cb) => {
+  on('join', (m, cb) => {
     if (typeof cb !== 'function') return;
     const room = rooms.get(String((m && m.code) || '').trim().toUpperCase());
     if (!room) return cb({ error: 'لا توجد غرفة بهذا الرمز. تأكّد من الرمز على الشاشة الكبيرة.' });
@@ -237,18 +239,18 @@ io.on('connection', sock => {
     cb({ ok: true, id: p.id, token: p.token, code: room.code, name: p.name });
   });
 
-  sock.on('pick', m => { const { room, boss } = ctx(); if (room && boss && m) startGame(room, m.game); });
-  sock.on('replay', () => { const { room, boss } = ctx(); if (room && boss && room.game && room.game.phase === 'result') startGame(room, room.game.mod.id); });
-  sock.on('begin', () => { const { room, boss } = ctx(); if (room && boss && room.game && room.game.phase === 'teams') beginGame(room); });
-  sock.on('level', m => { const { room, boss } = ctx(); const g = room && room.game; if (g && boss && g.phase === 'teams' && m) g.level = Math.max(1, Math.min(MAX_LEVEL, g.level + (m.d > 0 ? 1 : -1))); });
-  sock.on('side', m => {
+  on('pick', m => { const { room, boss } = ctx(); if (room && boss && m) startGame(room, m.game); });
+  on('replay', () => { const { room, boss } = ctx(); if (room && boss && room.game && room.game.phase === 'result') startGame(room, room.game.mod.id); });
+  on('begin', () => { const { room, boss } = ctx(); if (room && boss && room.game && room.game.phase === 'teams') beginGame(room); });
+  on('level', m => { const { room, boss } = ctx(); const g = room && room.game; if (g && boss && g.phase === 'teams' && m) g.level = Math.max(1, Math.min(MAX_LEVEL, g.level + (m.d > 0 ? 1 : -1))); });
+  on('side', m => {
     const { room, player } = ctx(); const g = room && room.game;
     if (!g || !player || g.phase !== 'teams' || !m || !sidesOf(room, g.mod)) return;
     g.picks[player.id] = m.side ? 1 : 0;
     if (g.mod.teams && room.teamMode) player.team = g.picks[player.id];
   });
   // Lobby settings: score limit, team mode, team names, score reset (host or Master of Ceremonies).
-  sock.on('set', m => {
+  on('set', m => {
     const { room, boss } = ctx();
     if (!room || !boss || room.game || !m || typeof m !== 'object') return;
     if (TARGETS.includes(m.target)) room.target = m.target;
@@ -256,20 +258,20 @@ io.on('connection', sock => {
     if (Array.isArray(m.teamNames)) m.teamNames.slice(0, 2).forEach((n, i) => { n = String(n || '').trim().slice(0, 14); if (n) room.teamNames[i] = n; });
     if (m.reset) { for (const p of room.players.values()) p.score = 0; room.champion = null; room.levels = {}; }
   });
-  sock.on('team', m => { const { room, player } = ctx(); if (room && player && !room.game && m) player.team = m.team ? 1 : 0; });
-  sock.on('skip', () => { const { room, boss } = ctx(); if (room && boss && room.game && room.game.phase === 'intro') { room.game.phase = 'play'; room.game.t = 0; } });
-  sock.on('back', () => { const { room, boss } = ctx(); if (room && boss && room.game && room.game.phase === 'result') room.game = null; });
+  on('team', m => { const { room, player } = ctx(); if (room && player && !room.game && m) player.team = m.team ? 1 : 0; });
+  on('skip', () => { const { room, boss } = ctx(); if (room && boss && room.game && room.game.phase === 'intro') { room.game.phase = 'play'; room.game.t = 0; } });
+  on('back', () => { const { room, boss } = ctx(); if (room && boss && room.game && room.game.phase === 'result') room.game = null; });
   // A player walks out for good: forget their seat so the same phone can join afresh.
-  sock.on('leave', () => {
+  on('leave', () => {
     const { room, player } = ctx();
     if (!player) return;
     player.on = false; player.sock = null; player.token = null; player.device = null; player.left = true;
     sock.data.pid = null;
     if (!room.game) room.players.delete(player.id);
   });
-  sock.on('abort', () => { const { room, boss } = ctx(); if (room && boss) room.game = null; });
+  on('abort', () => { const { room, boss } = ctx(); if (room && boss) room.game = null; });
 
-  sock.on('in', m => {
+  on('in', m => {
     const { room, player } = ctx();
     const g = room && room.game;
     if (!g || !player || g.phase !== 'play' || !g.G.ids.includes(player.id) || !m || typeof m !== 'object') return;
@@ -277,7 +279,7 @@ io.on('connection', sock => {
     if (g.s.over) finish(room);
   });
 
-  sock.on('disconnect', () => {
+  on('disconnect', () => {
     const { room, player } = ctx();
     if (player && player.sock === sock) { player.on = false; player.sock = null; }
     if (room) room.hostStr = '';
@@ -300,7 +302,7 @@ setInterval(() => {
     const live = (hosts && hosts.size) || [...room.players.values()].some(p => p.on);
     room.idle = live ? 0 : room.idle + dt;
     if (room.idle > 600) { rooms.delete(room.code); continue; }
-    tickRoom(room, dt);
+    try { tickRoom(room, dt); } catch (e) { console.error(room.code, e); room.game = null; } // one broken room never stops the others
   }
 }, 1000 / 30);
 

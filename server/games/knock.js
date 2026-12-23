@@ -1,6 +1,6 @@
 // 4. Knock Knock — three of four doors on every wall are solid wood.
 const { rnd } = require('./util');
-const WALLS = 3, DOORS = 4;
+const DOORS = 4;
 
 module.exports = {
   id: 'knock', name: 'الأبواب الخادعة', kind: 'runner',
@@ -40,7 +40,7 @@ module.exports = {
     return { phase: s.phase, wall: Math.min(s.wall, s.n - 1), anim: s.anim, hist: s.hist, n: s.n, time: s.phase === 'run' ? s.time : s.t, owner: s.owner, open: s.over ? s.open : null };
   },
   pview(s, pid, G) {
-    if (pid === G.runnerId) return { ui: s.phase, wall: s.wall, busy: !!s.anim };
+    if (pid === G.runnerId) return { ui: s.phase, wall: s.wall, n: s.n, busy: !!s.anim };
     return { ui: s.phase, open: s.open, mine: s.owner.map(o => o === pid), ready: !!s.ready[pid], wall: s.wall };
   },
 };

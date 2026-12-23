@@ -172,13 +172,13 @@
   function drawIntro(t) {
     A.wash(c, A.rect(200, 120, 1200, 660), P.ochre, 71, { alpha: 0.2, amp: 8 }); A.ink(c, A.rect(200, 120, 1200, 660), 72, { closed: true, w: 4 }); A.ink(c, A.rect(216, 136, 1168, 628), 73, { closed: true, w: 1.3, alpha: 0.5 });
     A.txt(c, `اللعبة رقم ${gs.num}   ·   المرحلة ${gs.level} من ${gs.maxLevel}`, 800, 190, 34);
-    A.txt(c, gs.gname.toUpperCase(), 800, 270, 92, { bold: true, max: 1100 });
+    A.txt(c, gs.gname, 800, 270, 92, { bold: true, max: 1100 });
     A.wrap(c, gs.blurb, 800, 350, 38, 1000, { hand: true });
     if (gs.runnerId) {
       const r = who(gs.runnerId);
       A.stick(c, 400, 640, 1.8, { ci: r.ci, emo: 'scared', t, pose: 'stand' });
       A.txt(c, gs.gid === 'skittles' ? 'صاحب الكرة' : 'العدّاء', 400, 680, 26); A.txt(c, r.name, 400, 722, 46, { hand: true, bold: true });
-      A.txt(c, 'العدّاء', 1330, 466, 30, { align: 'right', bold: true }); A.wrap(c, gs.runnerTip, 1330, 506, 30, 720, { hand: true, align: 'right' });
+      A.txt(c, gs.gid === 'skittles' ? 'صاحب الكرة' : 'العدّاء', 1330, 466, 30, { align: 'right', bold: true }); A.wrap(c, gs.runnerTip, 1330, 506, 30, 720, { hand: true, align: 'right' });
       A.txt(c, 'البقية', 1330, 606, 30, { align: 'right', bold: true }); A.wrap(c, gs.othersTip, 1330, 646, 30, 720, { hand: true, align: 'right' });
     } else {
       lobby.players.filter(p => p.on).forEach((p, i, a) => A.stick(c, 800 + (i - (a.length - 1) / 2) * 120, 690, 1.2, { ci: p.ci, emo: 'grit', t: t + i, pose: 'cheer' }));
