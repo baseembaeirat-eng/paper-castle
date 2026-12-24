@@ -9,12 +9,17 @@
 
   // The room code is remembered, so reloading the page returns to the same room and scores.
   const saved = { get: () => { try { return localStorage.getItem('pc_host_code'); } catch (e) { return null; } }, set: v => { try { v ? localStorage.setItem('pc_host_code', v) : localStorage.removeItem('pc_host_code'); } catch (e) {} } };
-  const connect = () => socket.emit('host:create', { code: lobby ? lobby.code : new URLSearchParams(location.search).get('code') || saved.get() }, res => {
+  // The key proves this screen opened the room; other screens with the code can only watch.
+  const key = { get: c => { try { return localStorage.getItem('pc_host_key_' + c); } catch (e) { return null; } }, set: (c, v) => { try { localStorage.setItem('pc_host_key_' + c, v); } catch (e) {} } };
+  let roomKey = null;
+  const connect = () => { const want = lobby ? lobby.code : new URLSearchParams(location.search).get('code') || saved.get(); socket.emit('host:create', { code: want, key: roomKey || key.get(want) }, res => {
+    if (res.error) return alert(res.error);
+    if (res.key) { roomKey = res.key; key.set(res.code, res.key); }
     const local = ['localhost', '127.0.0.1'].includes(location.hostname);
     joinUrl = (local && res.urls[0] ? res.urls[0] : location.origin).replace(/^https?:\/\//, '');
     saved.set(res.code);
     try { history.replaceState(null, '', '/host?code=' + res.code); } catch (e) {}
-  });
+  }); };
 
   // Corner buttons: every action that used to need a key or a canvas click.
   const $ = id => document.getElementById(id);

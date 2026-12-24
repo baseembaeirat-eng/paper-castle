@@ -48,3 +48,26 @@ test('bad messages are ignored and the game still runs', { skip: !WebSocket && '
   assert.equal(phone.last.p.phase, 'play');
   host.close(); phone.close();
 });
+
+test('knowing the room code does not make a screen the host', { skip: !WebSocket && 'needs Node 22' }, async () => {
+  const host = client(), phone = client(), thief = client(), back = client();
+  await Promise.all([host, phone, thief, back].map(c => c.ready));
+  const { code, key } = await host.ask('host:create', {});
+  assert.ok(key.length >= 20);
+  await phone.ask('join', { code, name: 'سامي' });
+  for (const k of [undefined, 'x', null, {}]) { const r = await thief.ask('host:create', { code, key: k }); assert.equal(r.code, code); assert.equal(r.key, undefined); }
+  thief.emit('pick', { game: 'knock' }); await wait(150);
+  assert.equal(phone.last.p.phase, 'lobby');
+  assert.ok(!JSON.stringify(thief.last).includes(key) && !JSON.stringify(phone.last).includes(key));
+  assert.equal((await back.ask('host:create', { code, key })).key, key);       // the real screen after a reload
+  back.emit('pick', { game: 'knock' }); await wait(150);
+  assert.equal(phone.last.p.phase, 'teams');
+  for (const c of [host, phone, thief, back]) c.close();
+});
+
+test('one address cannot fill the server with rooms', { skip: !WebSocket && 'needs Node 22' }, async () => {
+  const c = client(); await c.ready;
+  let refused = 0;
+  for (let i = 0; i < 30; i++) if ((await c.ask('host:create', {})).error) refused++;
+  assert.ok(refused >= 10); c.close();
+});

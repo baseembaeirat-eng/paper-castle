@@ -1,5 +1,6 @@
 // Paper Castle — lobby, rooms and the authoritative 30 Hz game loop.
 const express = require('express');
+const crypto = require('crypto');
 const http = require('http');
 const os = require('os');
 const path = require('path');
@@ -15,9 +16,17 @@ const MAX_LEVEL = 6; // the base stage plus five harder ones
 const TARGETS = [0, 10, 20, 30, 50];
 const BY_ID = new Map(GAMES.map(g => [g.id, g]));
 
+const MAX_ROOMS = 400, ROOMS_PER_IP = 20, IP_WINDOW_MS = 10 * 60 * 1000, MAX_BAD_CODES = 20, MSGS_PER_SECOND = 150;
+
 const app = express();
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set({ 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'strict-origin-when-cross-origin' });
+  if (process.env.RENDER) res.set('strict-transport-security', 'max-age=15552000');
+  next();
+});
 const server = http.createServer(app);
-const io = new Server(server);
+const io = new Server(server, { maxHttpBufferSize: 10_000 });
 
 // Lists the recordings present in public/sounds so clients only request files that exist.
 app.get('/sounds/index.json', (req, res) => {
@@ -40,14 +49,26 @@ function lanUrls() {
 function newRoom() {
   const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
   let code;
-  do code = Array.from({ length: 4 }, () => abc[Math.floor(Math.random() * abc.length)]).join('');
+  do code = Array.from({ length: 4 }, () => abc[crypto.randomInt(abc.length)]).join('');
   while (rooms.has(code));
   const room = {
-    code, players: new Map(), game: null, turn: 0, seq: 0, champion: null, idle: 0, hostStr: '',
+    code, key: crypto.randomBytes(18).toString('base64url'), players: new Map(), game: null, turn: 0, seq: 0, champion: null, idle: 0, hostStr: '',
     target: 0, teamMode: false, teamNames: ['الفريق الأحمر', 'الفريق الأزرق'], levels: {},
   };
   rooms.set(code, room);
   return room;
+}
+
+// How many rooms one address opened lately.
+const opened = new Map();
+function mayOpen(sock) {
+  if (rooms.size >= MAX_ROOMS) return false;
+  const h = sock.handshake.headers, ip = String(h['cf-connecting-ip'] || String(h['x-forwarded-for'] || '').split(',').pop().trim() || sock.handshake.address);
+  const now = Date.now(), list = (opened.get(ip) || []).filter(t => now - t < IP_WINDOW_MS);
+  if (list.length >= ROOMS_PER_IP) return false;
+  list.push(now); opened.set(ip, list);
+  if (opened.size > 5000) for (const [k, l] of opened) if (now - l[l.length - 1] > IP_WINDOW_MS) opened.delete(k);
+  return true;
 }
 
 const vipOf = room => [...room.players.values()].find(p => p.on) || null;
@@ -193,7 +214,9 @@ function broadcast(room) {
 
 io.on('connection', sock => {
   // A malformed message must never take the server (and every other room) down.
-  const on = (ev, fn) => sock.on(ev, (...args) => { try { fn(...args); } catch (e) { console.error(ev, e); } });
+  let second = 0, count = 0;
+  const flood = () => { const s = Math.floor(Date.now() / 1000); if (s !== second) { second = s; count = 0; } return ++count > MSGS_PER_SECOND; };
+  const on = (ev, fn) => sock.on(ev, (...args) => { if (flood()) return; try { fn(...args); } catch (e) { console.error(ev, e); } });
   const ctx = () => {
     const room = rooms.get(sock.data.code);
     if (!room) return {};
@@ -203,17 +226,25 @@ io.on('connection', sock => {
   };
 
   on('host:create', (m, cb) => {
-    const room = (m && m.code && rooms.get(String(m.code).toUpperCase())) || newRoom();
+    let room = m && m.code && rooms.get(String(m.code).toUpperCase());
+    // Only the screen that opened the room holds its key. Any other screen with the code just watches.
+    const owner = !room || m.key === room.key;
+    if (!room) {
+      if (!mayOpen(sock)) { if (typeof cb === 'function') cb({ error: 'في غرف كتير مفتوحة. جرّبوا بعد شوي.' }); return; }
+      room = newRoom();
+    }
+    if (sock.data.code && sock.data.code !== room.code) sock.leave(sock.data.code + ':host');
     sock.join(room.code + ':host');
     sock.data.code = room.code;
-    sock.data.host = true;
+    sock.data.host = owner;
     room.hostStr = '';
-    if (typeof cb === 'function') cb({ code: room.code, urls: lanUrls() });
+    if (typeof cb === 'function') cb({ code: room.code, key: owner ? room.key : undefined, urls: process.env.RENDER ? [] : lanUrls() });
   });
 
   on('join', (m, cb) => {
     if (typeof cb !== 'function') return;
     const room = rooms.get(String((m && m.code) || '').trim().toUpperCase());
+    if (!room && (sock.data.bad = (sock.data.bad || 0) + 1) > MAX_BAD_CODES) return sock.disconnect(true); // guessing codes
     if (!room) return cb({ error: 'لا توجد غرفة بهذا الرمز. تأكّد من الرمز على الشاشة الكبيرة.' });
     const name = String((m && m.name) || '').trim().slice(0, 12);
     const device = m.device ? String(m.device).slice(0, 40) : null;
@@ -229,7 +260,7 @@ io.on('connection', sock => {
       let ci = 0; while (used.has(ci)) ci++;
       const id = 'p' + Math.random().toString(36).slice(2, 9);
       const team = all.filter(x => x.team === 0).length <= all.filter(x => x.team === 1).length ? 0 : 1;
-      p = { id, name, ci, team, score: 0, token: Math.random().toString(36).slice(2) + Date.now().toString(36), on: true, sock: null, last: '', away: 0 };
+      p = { id, name, ci, team, score: 0, token: crypto.randomBytes(18).toString('base64url'), on: true, sock: null, last: '', away: 0 };
       room.players.set(id, p);
     } else if (p.sock && p.sock !== sock) p.sock.disconnect(true);
     p.on = true; p.sock = sock; p.last = ''; p.away = 0; p.left = false;
